@@ -1,0 +1,41 @@
+# mcp-tools
+
+Unified monorepo of pure-Rust ArtCraft MCP servers, cross-OS installers, and AI agent skills.
+
+## Projects Included
+
+| Folder | MCP Name | Target Apps | Tools |
+|---|---|---|---|
+| `artcraft-office-mcp/` | `office` | WordCraft, GridCraft, DeckCraft, PdfCraft + ArtCraft Launcher | 24 tools |
+| `artcraft-figcraft-mcp/` | `figcraft` | FigCraft (UI design, auto-layout, components, prototypes, SVG/PNG/PDF) | 12 tools |
+
+---
+
+## For AI Agents: Automated Cross-OS Install
+
+1. **Clone this repository:**
+   ```bash
+   git clone https://github.com/arstate/mcp-tools.git
+   cd mcp-tools
+   ```
+2. **Install all MCP servers (or pick one):**
+   - **Linux / macOS:**
+     ```bash
+     bash scripts/setup-all.sh
+     ```
+   - **Windows (PowerShell):**
+     ```powershell
+     powershell -ExecutionPolicy Bypass -File scripts\setup-all.ps1
+     ```
+   Or install individually:
+   - `bash artcraft-office-mcp/scripts/setup.sh` (or `.ps1`)
+   - `bash artcraft-figcraft-mcp/scripts/setup.sh` (or `.ps1`)
+3. **Verify:**
+   ```bash
+   ~/.local/bin/artcraft-office-mcp --self-check
+   ~/.local/bin/artcraft-figcraft-mcp --self-check
+   ```
+   Confirm `~/.config/opencode/opencode.json` contains both `"office"` and `"figcraft"` under `mcp.servers`.
+4. **One-time GUI permission (for live window control):**
+   - **ArtCraft Launcher** -> `Settings` -> `AI agents` -> `Let AI agents use Craft apps`
+   - **FigCraft** -> `Preferences` -> `AI agents` -> `Let AI agents use FigCraft`
