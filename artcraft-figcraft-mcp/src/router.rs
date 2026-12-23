@@ -15,7 +15,7 @@ pub fn tool_definitions() -> Value {
                     "reload": { "type": "boolean" },
                     "variables": { "type": "boolean" },
                     "headless": { "type": "boolean", "default": false },
-                    "focus": { "type": "boolean", "default": false }
+                    "focus": { "type": "boolean", "default": true }
                 }
             }
         },
@@ -190,7 +190,8 @@ pub fn dispatch(bridge: &mut FigBridge, name: &str, args: Value) -> Result<Value
             } else {
                 bridge.call_tool("run_command", json!({ "command": "file.new", "params": {} }), headless)?
             };
-            (true, res)
+            let do_focus = args.get("focus").and_then(|v| v.as_bool()).unwrap_or(!headless);
+            return finalize_with_focus(res, do_focus);
         }
         "fig_read" => {
             let mode = args.get("mode").and_then(|v| v.as_str()).unwrap_or("inspect");

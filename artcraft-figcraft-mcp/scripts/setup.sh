@@ -110,4 +110,4 @@ fi
 echo "[5/5] Self-check:"
 "$HOME/.local/bin/artcraft-figcraft-mcp" --self-check
 echo ""
-echo "DONE! For live FigCraft GUI window control, enable: Preferences -> AI agents -> Let AI agents use FigCraft."
+echo "DONE! Live FigCraft GUI auto-launches & attaches automatically via --control (no 1-time click needed)."

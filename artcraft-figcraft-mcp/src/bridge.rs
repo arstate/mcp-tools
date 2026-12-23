@@ -1,10 +1,12 @@
-use crate::config::{agent_root, find_binary, CLI_NAME};
+use crate::config::{agent_root, config_dir, find_binary, CLI_NAME, GUI_NAME};
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Write};
+use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::path::PathBuf;
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{self, Receiver};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const CHILD_TIMEOUT_SECS: u64 = 60;
 
@@ -14,10 +16,11 @@ pub struct ChildSession {
     rx: Receiver<Result<String, String>>,
     next_id: u64,
     headless: bool,
+    attached_port: Option<u16>,
 }
 
 impl ChildSession {
-    fn spawn(headless: bool) -> Result<Self, String> {
+    fn spawn(headless: bool, attach_port: Option<u16>) -> Result<Self, String> {
         let bin = find_binary(CLI_NAME)
             .ok_or_else(|| format!("binary `{CLI_NAME}` not found in ~/.local/bin or PATH"))?;
 
@@ -26,17 +29,25 @@ impl ChildSession {
 
         let mut cmd = Command::new(&bin);
         cmd.arg("mcp");
-        if headless {
+        if let Some(port) = attach_port {
+            cmd.args(["--attach", &port.to_string()]);
+        } else if headless {
             cmd.arg("--headless");
+            cmd.args([
+                "--automation-read-root",
+                &root_str,
+                "--automation-write-root",
+                &root_str,
+            ]);
         } else {
             cmd.args(["--when-closed", "headless"]);
+            cmd.args([
+                "--automation-read-root",
+                &root_str,
+                "--automation-write-root",
+                &root_str,
+            ]);
         }
-        cmd.args([
-            "--automation-read-root",
-            &root_str,
-            "--automation-write-root",
-            &root_str,
-        ]);
 
         let mut child = cmd
             .stdin(Stdio::piped())
@@ -78,6 +89,7 @@ impl ChildSession {
             rx,
             next_id: 1,
             headless,
+            attached_port: attach_port,
         };
 
         let init_req = json!({
@@ -203,20 +215,82 @@ pub fn extract_text(result: &Value) -> String {
 
 pub struct FigBridge {
     session: Option<ChildSession>,
+    gui_child: Option<Child>,
+    gui_port: Option<u16>,
 }
 
 impl FigBridge {
     pub fn new() -> Self {
-        Self { session: None }
+        Self {
+            session: None,
+            gui_child: None,
+            gui_port: None,
+        }
+    }
+
+    fn ensure_live_gui_port(&mut self) -> Result<u16, String> {
+        if let (Some(ref mut ch), Some(port)) = (self.gui_child.as_mut(), self.gui_port) {
+            if matches!(ch.try_wait(), Ok(None)) && ping_port(port) {
+                return Ok(port);
+            }
+        }
+        if let Some(port) = find_existing_control_port() {
+            self.gui_port = Some(port);
+            return Ok(port);
+        }
+
+        let gui_bin = find_binary(GUI_NAME)
+            .ok_or_else(|| "figcraft GUI binary not found in ~/.local/bin or PATH".to_string())?;
+        let root = agent_root();
+        let root_str = root.to_string_lossy().to_string();
+        let port = pick_free_port()?;
+
+        let mut cmd = Command::new(&gui_bin);
+        cmd.args([
+            "--control",
+            &port.to_string(),
+            "--automation-read-root",
+            &root_str,
+            "--automation-write-root",
+            &root_str,
+        ]);
+        apply_display_env(&mut cmd);
+
+        let child = cmd
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|e| format!("failed to launch figcraft GUI: {e}"))?;
+
+        let token_file = config_dir().join("control").join(format!("{port}.token"));
+        let deadline = Instant::now() + Duration::from_secs(15);
+        while Instant::now() < deadline {
+            if token_file.is_file() && ping_port(port) {
+                self.gui_child = Some(child);
+                self.gui_port = Some(port);
+                return Ok(port);
+            }
+            thread::sleep(Duration::from_millis(150));
+        }
+        Err("timed out waiting for FigCraft GUI control port (ensure display session is active)".into())
     }
 
     pub fn call_tool(&mut self, tool: &str, args: Value, headless: bool) -> Result<Value, String> {
+        let attach_port = if headless {
+            None
+        } else {
+            Some(self.ensure_live_gui_port()?)
+        };
+
         let need_spawn = match self.session {
-            Some(ref mut s) => !s.is_alive() || s.headless != headless,
+            Some(ref mut s) => {
+                !s.is_alive() || s.headless != headless || s.attached_port != attach_port
+            }
             None => true,
         };
         if need_spawn {
-            self.session = Some(ChildSession::spawn(headless)?);
+            self.session = Some(ChildSession::spawn(headless, attach_port)?);
         }
         let res = self
             .session
@@ -231,3 +305,47 @@ impl FigBridge {
         res
     }
 }
+
+fn ping_port(port: u16) -> bool {
+    let addr: SocketAddr = ([127, 0, 0, 1], port).into();
+    TcpStream::connect_timeout(&addr, Duration::from_millis(120)).is_ok()
+}
+
+fn find_existing_control_port() -> Option<u16> {
+    let ctrl_dir = config_dir().join("control");
+    let entries = std::fs::read_dir(ctrl_dir).ok()?;
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().to_string();
+        if let Some(port_str) = name.strip_suffix(".token") {
+            if let Ok(port) = port_str.parse::<u16>() {
+                if ping_port(port) {
+                    return Some(port);
+                }
+            }
+        }
+    }
+    None
+}
+
+fn pick_free_port() -> Result<u16, String> {
+    let listener = TcpListener::bind("127.0.0.1:0").map_err(|e| format!("bind failed: {e}"))?;
+    let port = listener.local_addr().map_err(|e| e.to_string())?.port();
+    Ok(port)
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+fn apply_display_env(cmd: &mut Command) {
+    let uid = std::env::var("UID").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| "1000".into());
+    let runtime_dir = std::env::var("XDG_RUNTIME_DIR")
+        .ok()
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| format!("/run/user/{uid}"));
+    cmd.env("XDG_RUNTIME_DIR", &runtime_dir);
+    let wayland_sock = PathBuf::from(&runtime_dir).join("wayland-0");
+    if std::env::var("WAYLAND_DISPLAY").ok().filter(|s| !s.is_empty()).is_none() && wayland_sock.exists() {
+        cmd.env("WAYLAND_DISPLAY", "wayland-0");
+    }
+}
+
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+fn apply_display_env(_cmd: &mut Command) {}

@@ -47,7 +47,7 @@ pub fn config_dir() -> PathBuf {
         env::var_os("XDG_CONFIG_HOME")
             .map(PathBuf::from)
             .unwrap_or_else(|| home_dir().join(".config"))
-            .join("figcraft")
+            .join(APP_DISPLAY)
     }
 }
 
@@ -125,6 +125,24 @@ pub fn agent_link_status() -> serde_json::Value {
                 "pid": val.get("pid"),
                 "app": val.get("app"),
             });
+        }
+    }
+    let ctrl_dir = config_dir().join("control");
+    if let Ok(entries) = fs::read_dir(&ctrl_dir) {
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            if let Some(port_str) = name.strip_suffix(".token") {
+                if let Ok(port) = port_str.parse::<u16>() {
+                    let addr: SocketAddr = ([127, 0, 0, 1], port).into();
+                    if TcpStream::connect_timeout(&addr, Duration::from_millis(120)).is_ok() {
+                        return serde_json::json!({
+                            "live_window": true,
+                            "mode": "control",
+                            "port": port,
+                        });
+                    }
+                }
+            }
         }
     }
     serde_json::json!({ "live_window": false })

@@ -74,4 +74,4 @@ if (Test-Path $SkillSrc) {
 Write-Host "[5/5] Self-check:"
 & $BinDst --self-check
 Write-Host ""
-Write-Host "DONE! Enable Preferences -> AI agents -> Let AI agents use FigCraft for live window control."
+Write-Host "DONE! Live FigCraft GUI auto-launches & attaches automatically via --control (no 1-time click needed)."

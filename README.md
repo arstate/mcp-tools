@@ -36,6 +36,6 @@ Unified monorepo of pure-Rust ArtCraft MCP servers, cross-OS installers, and AI 
    ~/.local/bin/artcraft-figcraft-mcp --self-check
    ```
    Confirm `~/.config/opencode/opencode.json` contains both `"office"` and `"figcraft"` under `mcp.servers`.
-4. **One-time GUI permission (for live window control):**
-   - **ArtCraft Launcher** -> `Settings` -> `AI agents` -> `Let AI agents use Craft apps`
-   - **FigCraft** -> `Preferences` -> `AI agents` -> `Let AI agents use FigCraft`
+4. **Live GUI behavior:**
+   - **FigCraft (`figcraft`):** Zero-click — `artcraft-figcraft-mcp` automatically launches `figcraft --control <port>` and attaches with `figcraft-cli mcp --attach <port>` (no manual toggle needed).
+   - **ArtCraft Office (`office`):** WordCraft auto-launches live via `--control`; for existing manual windows of GridCraft/DeckCraft/PdfCraft, enable **ArtCraft Launcher** -> `Settings` -> `AI agents` -> `Let AI agents use Craft apps`.
