@@ -152,9 +152,11 @@ impl RelayClient {
 
     async fn try_connect_once(&self) -> Result<(), String> {
         let url = { self.inner.lock().await.url.clone() };
-        let mut cfg = WebSocketConfig::default();
-        cfg.max_message_size = Some(MAX_WS_MESSAGE_BYTES);
-        cfg.max_frame_size = Some(MAX_WS_MESSAGE_BYTES);
+        let cfg = WebSocketConfig {
+            max_message_size: Some(MAX_WS_MESSAGE_BYTES),
+            max_frame_size: Some(MAX_WS_MESSAGE_BYTES),
+            ..Default::default()
+        };
 
         let connect_fut = tokio_tungstenite::connect_async_with_config(&url, Some(cfg), false);
         let (ws_stream, _) = tokio::time::timeout(Duration::from_millis(2000), connect_fut)
@@ -219,13 +221,13 @@ impl RelayClient {
                         .and_then(Value::as_u64)
                         .and_then(|n| usize::try_from(n).ok())
                         .unwrap_or(fallback_len);
+                    let at = msg
+                        .get("at")
+                        .and_then(Value::as_u64)
+                        .unwrap_or_else(now_ms);
                     let mut inner = inner_ref.lock().await;
                     if inner.conn_id == conn_id {
-                        inner.last_selection = Some(SelectionCache {
-                            nodes,
-                            count,
-                            at: now_ms(),
-                        });
+                        inner.last_selection = Some(SelectionCache { nodes, count, at });
                     }
                     continue;
                 }
@@ -295,10 +297,10 @@ impl RelayClient {
                 return Ok(());
             }
         }
-        Err(
-            "Could not start the figma-bridge relay on 127.0.0.1:4395. Start it manually: figma-bridge-mcp --relay"
-                .to_string(),
-        )
+        Err(format!(
+            "Could not start the figma-bridge relay at {}. Start it manually: figma-bridge-mcp --relay",
+            self.inner.lock().await.url
+        ))
     }
 
     pub async fn call_plugin(&self, method: &str, params: Value) -> Result<Value, String> {
@@ -318,10 +320,17 @@ impl RelayClient {
                 "method": method,
                 "params": params,
             });
-            if tx.try_send(Message::Text(payload.to_string())).is_err() {
-                inner.pending.remove(&cid);
-                inner.tx = None;
-                return Err("Relay queue full or closed while sending. Retry.".to_string());
+            match tx.try_send(Message::Text(payload.to_string())) {
+                Ok(()) => {}
+                Err(tokio::sync::mpsc::error::TrySendError::Full(_)) => {
+                    inner.pending.remove(&cid);
+                    return Err("Relay outbound queue full. Retry.".to_string());
+                }
+                Err(tokio::sync::mpsc::error::TrySendError::Closed(_)) => {
+                    inner.pending.remove(&cid);
+                    inner.tx = None;
+                    return Err("Relay connection closed while sending. Retry.".to_string());
+                }
             }
             (cid, orx)
         };

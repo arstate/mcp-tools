@@ -93,7 +93,10 @@ export const createText = method(
     if (p.fills) text.fills = p.fills;
     if (p.textAlignHorizontal) text.textAlignHorizontal = p.textAlignHorizontal;
     if (p.textAutoResize) text.textAutoResize = p.textAutoResize;
-    if (p.width !== undefined) text.resize(p.width, p.height ?? Math.max(text.height, 0.01));
+    if (p.width !== undefined || p.height !== undefined) {
+      if (!p.textAutoResize) text.textAutoResize = p.height !== undefined ? "NONE" : "HEIGHT";
+      text.resize(p.width ?? Math.max(text.width, 0.01), p.height ?? Math.max(text.height, 0.01));
+    }
     xy(p, text);
     parent.appendChild(text);
     return { id: text.id, name: text.name };
@@ -104,9 +107,10 @@ export const setProperties = method(
   z.object({ nodeId: z.string(), properties: z.record(z.any()) }),
   async ({ nodeId, properties }) => {
     const node = await requireNode(nodeId);
+    const forbidden = new Set(["__proto__", "constructor", "prototype"]);
     const applied = Object.keys(properties);
     for (const [key, value] of Object.entries(properties)) {
-      if (!(key in node)) {
+      if (forbidden.has(key) || !(key in node)) {
         throw new Error(`unknown or unsupported property "${key}" on ${node.type} (${node.id})`);
       }
       (node as unknown as Record<string, unknown>)[key] = value;
@@ -304,6 +308,9 @@ export const setSelection = method(
   },
 );
 
+const MAX_DIM = 2048;
+const MAX_PNG_BYTES = 3_500_000;
+
 export const screenshot = method(
   z.object({
     nodeId: z.string().optional(),
@@ -312,8 +319,6 @@ export const screenshot = method(
     scale: z.number().positive().default(1),
   }),
   async ({ nodeId, viewport, format, scale }) => {
-    const MAX_DIM = 2048;
-    const MAX_PNG_BYTES = 3_500_000;
     let node: PageNode | SceneNode = figma.currentPage;
     const notes: string[] = [];
     let constraint: ExportSettingsImage["constraint"];
@@ -333,7 +338,7 @@ export const screenshot = method(
         constraint = { type: "SCALE", value: scale };
       }
     } else {
-      if (viewport && figma.currentPage.children.filter((c) => c.visible).length === 0) {
+      if (figma.currentPage.children.filter((c) => c.visible).length === 0) {
         throw new Error("page is empty");
       }
       if (viewport) notes.push("viewport export approximated by rendering all top-level nodes");
@@ -370,9 +375,21 @@ export const exportNode = method(
     const figFormat = format.toUpperCase() as "PNG" | "JPG" | "SVG" | "PDF";
     const settings: ExportSettings =
       figFormat === "PNG" || figFormat === "JPG"
-        ? { format: figFormat, constraint: { type: "SCALE", value: scale } }
+        ? {
+            format: figFormat,
+            constraint: {
+              type: "SCALE",
+              value:
+                "width" in node && "height" in node && node.width > 0 && node.height > 0
+                  ? Math.min(scale, Math.max(0.05, MAX_DIM / Math.max(node.width, node.height)))
+                  : scale,
+            },
+          }
         : { format: figFormat };
     const bytes = await node.exportAsync(settings);
+    if (bytes.length > MAX_PNG_BYTES && (figFormat === "PNG" || figFormat === "JPG")) {
+      throw new Error(`exported ${figFormat} exceeds ${MAX_PNG_BYTES} bytes; use smaller scale`);
+    }
     return { data: bytesToBase64(bytes), mimeType: MIME_BY_FORMAT[figFormat] };
   },
 );

@@ -33,7 +33,8 @@ pub fn image_content(data: &str, mime_type: &str) -> Value {
 pub fn require_str<'a>(args: &'a Value, key: &str) -> Result<&'a str, String> {
     args.get(key)
         .and_then(Value::as_str)
-        .ok_or_else(|| format!("missing required string argument: {key}"))
+        .filter(|s| !s.trim().is_empty())
+        .ok_or_else(|| format!("missing or empty required string argument: {key}"))
 }
 
 pub fn opt_str<'a>(args: &'a Value, key: &str) -> Result<Option<&'a str>, String> {

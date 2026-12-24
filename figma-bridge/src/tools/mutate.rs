@@ -375,17 +375,17 @@ async fn create_frame(args: &Value, relay: &RelayClient, compact: bool) -> Resul
     insert_opt(&mut p, "width", opt_min_f64(args, "width", 0.01)?.map(|v| json!(v)));
     insert_opt(&mut p, "height", opt_min_f64(args, "height", 0.01)?.map(|v| json!(v)));
     insert_opt(&mut p, "fills", opt_array(args, "fills")?.map(|a| Value::Array(a.clone())));
-    insert_opt(&mut p, "cornerRadius", opt_f64(args, "corner_radius")?.map(|v| json!(v)));
+    insert_opt(&mut p, "cornerRadius", opt_min_f64(args, "corner_radius", 0.0)?.map(|v| json!(v)));
     insert_opt(
         &mut p,
         "layoutMode",
         opt_enum(args, "layout_mode", &["NONE", "HORIZONTAL", "VERTICAL"])?.map(|s| json!(s)),
     );
     insert_opt(&mut p, "itemSpacing", opt_f64(args, "item_spacing")?.map(|v| json!(v)));
-    insert_opt(&mut p, "paddingLeft", opt_f64(args, "padding_left")?.map(|v| json!(v)));
-    insert_opt(&mut p, "paddingRight", opt_f64(args, "padding_right")?.map(|v| json!(v)));
-    insert_opt(&mut p, "paddingTop", opt_f64(args, "padding_top")?.map(|v| json!(v)));
-    insert_opt(&mut p, "paddingBottom", opt_f64(args, "padding_bottom")?.map(|v| json!(v)));
+    insert_opt(&mut p, "paddingLeft", opt_min_f64(args, "padding_left", 0.0)?.map(|v| json!(v)));
+    insert_opt(&mut p, "paddingRight", opt_min_f64(args, "padding_right", 0.0)?.map(|v| json!(v)));
+    insert_opt(&mut p, "paddingTop", opt_min_f64(args, "padding_top", 0.0)?.map(|v| json!(v)));
+    insert_opt(&mut p, "paddingBottom", opt_min_f64(args, "padding_bottom", 0.0)?.map(|v| json!(v)));
     insert_opt(
         &mut p,
         "primaryAxisAlignItems",
@@ -606,7 +606,10 @@ async fn fetch_image_safe(url_str: &str) -> Result<Vec<u8>, String> {
             }
             if let Some(ct) = resp.headers().get("content-type").and_then(|v| v.to_str().ok()) {
                 let mime = ct.split(';').next().unwrap_or("").trim().to_ascii_lowercase();
-                if !mime.is_empty() && !mime.starts_with("image/") && mime != "application/octet-stream" {
+                if !mime.is_empty()
+                    && mime != "application/octet-stream"
+                    && (!mime.starts_with("image/") || mime == "image/svg+xml")
+                {
                     return Err(format!("unexpected image Content-Type: {mime}"));
                 }
             }
@@ -768,68 +771,73 @@ async fn create_svg(args: &Value, relay: &RelayClient, compact: bool) -> Result<
         r#"
       const svg = {svg_json};
       const node = figma.createNodeFromSvg(svg);
-      const nodeName = {name_json};
-      if (nodeName) node.name = nodeName;
+      try {{
+        const nodeName = {name_json};
+        if (nodeName) node.name = nodeName;
 
-      const parentId = {parent_json};
-      if (parentId) {{
-        const parent = await figma.getNodeByIdAsync(parentId);
-        if (!parent || !("appendChild" in parent)) {{
-          node.remove();
-          throw new Error("Parent frame not found: " + parentId);
-        }}
-        if (parent.type === "PAGE" && typeof parent.loadAsync === "function") await parent.loadAsync();
-        parent.appendChild(node);
-      }} else {{
-        figma.currentPage.appendChild(node);
-      }}
-
-      if ({set_x}) node.x = {x_val};
-      if ({set_y}) node.y = {y_val};
-
-      const targetW = {w_json};
-      const targetH = {h_json};
-      if (node.width > 0 && node.height > 0) {{
-        if (targetW && targetH) {{
-          const scale = Math.min(targetW / node.width, targetH / node.height);
-          if (Number.isFinite(scale) && scale > 0) node.rescale(scale);
-        }} else if (targetW) {{
-          const scale = targetW / node.width;
-          if (Number.isFinite(scale) && scale > 0) node.rescale(scale);
-        }} else if (targetH) {{
-          const scale = targetH / node.height;
-          if (Number.isFinite(scale) && scale > 0) node.rescale(scale);
-        }}
-      }}
-
-      const hexColor = {color_json};
-      if (hexColor) {{
-        const rgb = {{
-          r: parseInt(hexColor.substring(0, 2), 16) / 255,
-          g: parseInt(hexColor.substring(2, 4), 16) / 255,
-          b: parseInt(hexColor.substring(4, 6), 16) / 255
-        }};
-        const applyColor = (n) => {{
-          if ("fills" in n && Array.isArray(n.fills) && n.fills.length > 0) {{
-            n.fills = [{{ type: "SOLID", color: rgb }}];
+        const parentId = {parent_json};
+        if (parentId) {{
+          const parent = await figma.getNodeByIdAsync(parentId);
+          if (!parent || !("appendChild" in parent)) {{
+            throw new Error("Parent frame not found: " + parentId);
           }}
-          if ("children" in n && Array.isArray(n.children)) {{
-            for (const c of n.children) applyColor(c);
-          }}
-        }};
-        applyColor(node);
-      }}
+          if (parent.type === "PAGE" && typeof parent.loadAsync === "function") await parent.loadAsync();
+          parent.appendChild(node);
+        }} else {{
+          figma.currentPage.appendChild(node);
+        }}
 
-      return {{
-        id: node.id,
-        name: node.name,
-        type: node.type,
-        x: Math.round(node.x),
-        y: Math.round(node.y),
-        width: Math.round(node.width),
-        height: Math.round(node.height),
-        childrenCount: node.children ? node.children.length : 0
-      }};
+        if ({set_x}) node.x = {x_val};
+        if ({set_y}) node.y = {y_val};
+
+        const targetW = {w_json};
+        const targetH = {h_json};
+        if (node.width > 0 && node.height > 0) {{
+          const scale = targetW && targetH
+            ? Math.min(targetW / node.width, targetH / node.height)
+            : targetW
+              ? targetW / node.width
+              : targetH
+                ? targetH / node.height
+                : null;
+          if (scale !== null && Number.isFinite(scale) && scale > 0) node.rescale(scale);
+        }}
+
+        const hexColor = {color_json};
+        if (hexColor) {{
+          const rgb = {{
+            r: parseInt(hexColor.substring(0, 2), 16) / 255,
+            g: parseInt(hexColor.substring(2, 4), 16) / 255,
+            b: parseInt(hexColor.substring(4, 6), 16) / 255
+          }};
+          const applyColor = (n) => {{
+            if ("fills" in n && Array.isArray(n.fills) && n.fills.length > 0) {{
+              n.fills = [{{ type: "SOLID", color: rgb }}];
+            }}
+            if ("strokes" in n && Array.isArray(n.strokes) && n.strokes.length > 0) {{
+              n.strokes = [{{ type: "SOLID", color: rgb }}];
+            }}
+            if ("children" in n && Array.isArray(n.children)) {{
+              for (const c of n.children) applyColor(c);
+            }}
+          }};
+          applyColor(node);
+        }}
+
+        return {{
+          id: node.id,
+          name: node.name,
+          type: node.type,
+          x: Math.round(node.x),
+          y: Math.round(node.y),
+          width: Math.round(node.width),
+          height: Math.round(node.height),
+          childrenCount: node.children ? node.children.length : 0
+        }};
+      }} catch (err) {{
+        try {{ node.remove(); }} catch {{}}
+        throw err;
+      }}
     "#
     );
 
@@ -936,8 +944,8 @@ async fn tidy_layout(args: &Value, relay: &RelayClient, compact: bool) -> Result
     let mode = opt_enum(args, "mode", &["PIXEL_GRID", "AUTO_LAYOUT"])?.unwrap_or("PIXEL_GRID");
     let layout_mode = opt_enum(args, "layout_mode", &["HORIZONTAL", "VERTICAL"])?;
     let item_spacing = opt_f64(args, "item_spacing")?;
-    let padding = opt_f64(args, "padding")?;
-    let corner_radius = opt_f64(args, "corner_radius")?;
+    let corner_radius = opt_min_f64(args, "corner_radius", 0.0)?;
+    let padding = opt_min_f64(args, "padding", 0.0)?;
     let align_items = opt_enum(args, "align_items", &["MIN", "CENTER", "MAX", "SPACE_BETWEEN"])?;
     let counter_align_items = opt_enum(args, "counter_align_items", &["MIN", "CENTER", "MAX"])?;
 

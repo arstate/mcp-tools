@@ -83,7 +83,8 @@
         try {
           return item.parse(entry);
         } catch (caught) {
-          issues.push(...caught.map((issue) => ({ ...issue, path: joinPath(path, i, issue.path) })));
+          const list = Array.isArray(caught) ? caught : [{ path: "", message: caught instanceof Error ? caught.message : String(caught) }];
+          issues.push(...list.map((issue) => ({ ...issue, path: joinPath(path, i, issue.path) })));
           throw issues;
         }
       });
@@ -96,7 +97,8 @@
         try {
           out[key] = valueSchema.parse(entry);
         } catch (caught) {
-          issues.push(...caught.map((issue) => ({ ...issue, path: joinPath(path, key, issue.path) })));
+          const list = Array.isArray(caught) ? caught : [{ path: "", message: caught instanceof Error ? caught.message : String(caught) }];
+          issues.push(...list.map((issue) => ({ ...issue, path: joinPath(path, key, issue.path) })));
           throw issues;
         }
       }
@@ -110,7 +112,8 @@
         try {
           out[key] = fieldSchema.parse(value[key]);
         } catch (caught) {
-          issues.push(...caught.map((issue) => ({ ...issue, path: joinPath(path, key, issue.path) })));
+          const list = Array.isArray(caught) ? caught : [{ path: "", message: caught instanceof Error ? caught.message : String(caught) }];
+          issues.push(...list.map((issue) => ({ ...issue, path: joinPath(path, key, issue.path) })));
           throw issues;
         }
       }
@@ -412,8 +415,16 @@
     return out;
   }
   var NODE_KEYS = [
+    "x",
+    "y",
+    "width",
+    "height",
+    "rotation",
+    "blendMode",
+    "clipsContent",
     "fills",
     "strokes",
+    "strokeWeight",
     "effects",
     "constraints",
     "layoutMode",
@@ -642,6 +653,7 @@
       canvas.resize(width, height);
       canvas.x = node.x + width + 200;
       canvas.y = node.y;
+      canvas.clipsContent = false;
       canvas.fills = [{ type: "SOLID", color: { r: 1, g: 1, b: 1 } }];
       const label = (text, x, y, color, size = 6) => {
         const t10 = figma.createText();
@@ -722,7 +734,9 @@
         stroke(Math.min(m.at, m.column), y, Math.abs(m.at - m.column), 0.01, RED, 1.5);
         label(`${m.edge} off by ${n6(Math.abs(m.at - m.column), 1)}`, Math.max(m.at, m.column) + 2, y - 3, RED);
       }
-      const bytes = await canvas.exportAsync({ format: "PNG", constraint: { type: "SCALE", value: 2 } });
+      const MAX_DIM = 2048;
+      const scale = Math.min(2, Math.max(0.1, MAX_DIM / Math.max(width, height)));
+      const bytes = await canvas.exportAsync({ format: "PNG", constraint: { type: "SCALE", value: scale } });
       return { data: bytesToBase64(bytes), mimeType: "image/png", note };
     } finally {
       canvas.remove();
@@ -824,17 +838,21 @@
       text.textAlignHorizontal = p.textAlignHorizontal;
     if (p.textAutoResize)
       text.textAutoResize = p.textAutoResize;
-    if (p.width !== undefined)
-      text.resize(p.width, p.height ?? Math.max(text.height, 0.01));
+    if (p.width !== undefined || p.height !== undefined) {
+      if (!p.textAutoResize)
+        text.textAutoResize = p.height !== undefined ? "NONE" : "HEIGHT";
+      text.resize(p.width ?? Math.max(text.width, 0.01), p.height ?? Math.max(text.height, 0.01));
+    }
     xy(p, text);
     parent.appendChild(text);
     return { id: text.id, name: text.name };
   });
   var setProperties = method(z.object({ nodeId: z.string(), properties: z.record(z.any()) }), async ({ nodeId, properties }) => {
     const node = await requireNode(nodeId);
+    const forbidden = new Set(["__proto__", "constructor", "prototype"]);
     const applied = Object.keys(properties);
     for (const [key, value] of Object.entries(properties)) {
-      if (!(key in node)) {
+      if (forbidden.has(key) || !(key in node)) {
         throw new Error(`unknown or unsupported property "${key}" on ${node.type} (${node.id})`);
       }
       node[key] = value;
@@ -998,14 +1016,14 @@
       figma.viewport.scrollAndZoomIntoView(nodes);
     return { selected: nodes.map((n8) => n8.id) };
   });
+  var MAX_DIM = 2048;
+  var MAX_PNG_BYTES = 3500000;
   var screenshot = method(z.object({
     nodeId: z.string().optional(),
     viewport: z.boolean().optional(),
     format: z.enum(["png", "jpg"]).default("png"),
     scale: z.number().positive().default(1)
   }), async ({ nodeId, viewport, format, scale }) => {
-    const MAX_DIM = 2048;
-    const MAX_PNG_BYTES = 3500000;
     let node = figma.currentPage;
     const notes = [];
     let constraint;
@@ -1024,7 +1042,7 @@
         constraint = { type: "SCALE", value: scale };
       }
     } else {
-      if (viewport && figma.currentPage.children.filter((c) => c.visible).length === 0) {
+      if (figma.currentPage.children.filter((c) => c.visible).length === 0) {
         throw new Error("page is empty");
       }
       if (viewport)
@@ -1053,8 +1071,17 @@
   }), async ({ nodeId, format, scale }) => {
     const node = await requireNode(nodeId);
     const figFormat = format.toUpperCase();
-    const settings = figFormat === "PNG" || figFormat === "JPG" ? { format: figFormat, constraint: { type: "SCALE", value: scale } } : { format: figFormat };
+    const settings = figFormat === "PNG" || figFormat === "JPG" ? {
+      format: figFormat,
+      constraint: {
+        type: "SCALE",
+        value: "width" in node && "height" in node && node.width > 0 && node.height > 0 ? Math.min(scale, Math.max(0.05, MAX_DIM / Math.max(node.width, node.height))) : scale
+      }
+    } : { format: figFormat };
     const bytes = await node.exportAsync(settings);
+    if (bytes.length > MAX_PNG_BYTES && (figFormat === "PNG" || figFormat === "JPG")) {
+      throw new Error(`exported ${figFormat} exceeds ${MAX_PNG_BYTES} bytes; use smaller scale`);
+    }
     return { data: bytesToBase64(bytes), mimeType: MIME_BY_FORMAT[figFormat] };
   });
   var notify = method(z.object({ message: z.string() }), ({ message }) => {
@@ -1279,7 +1306,7 @@ ${code}
           height: Math.round(n8.height),
           parentId: n8.parent ? n8.parent.id : null,
           parentName: n8.parent ? n8.parent.name : null,
-          characters: n8.type === "TEXT" ? n8.characters : undefined
+          characters: n8.type === "TEXT" ? n8.characters.slice(0, 200) : undefined
         }))
       });
     } catch {}

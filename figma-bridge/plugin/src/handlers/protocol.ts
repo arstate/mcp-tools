@@ -1,4 +1,4 @@
-import { z, type Schema } from "./schema";
+import { type Schema } from "./schema";
 
 export interface BridgeRequest {
   source?: string;

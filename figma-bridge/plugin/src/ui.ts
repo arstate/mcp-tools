@@ -153,7 +153,7 @@ function connect() {
     ws = null;
     if (event.code === REPLACED_CODE) {
       clearReconnect();
-      setStatus("figma-bridge moved to another Figma window");
+      setStatus("figma-bridge moved to another Figma window", true);
       return;
     }
     console.log(`[figma-bridge] relay closed (${event.code}), retrying`);

@@ -98,7 +98,10 @@ export const z = {
         try {
           return item.parse(entry);
         } catch (caught) {
-          issues.push(...(caught as Issue[]).map((issue) => ({ ...issue, path: joinPath(path, i, issue.path) })));
+          const list = Array.isArray(caught)
+            ? (caught as Issue[])
+            : [{ path: "", message: caught instanceof Error ? caught.message : String(caught) }];
+          issues.push(...list.map((issue) => ({ ...issue, path: joinPath(path, i, issue.path) })));
           throw issues;
         }
       });
@@ -111,7 +114,10 @@ export const z = {
         try {
           out[key] = valueSchema.parse(entry);
         } catch (caught) {
-          issues.push(...(caught as Issue[]).map((issue) => ({ ...issue, path: joinPath(path, key, issue.path) })));
+          const list = Array.isArray(caught)
+            ? (caught as Issue[])
+            : [{ path: "", message: caught instanceof Error ? caught.message : String(caught) }];
+          issues.push(...list.map((issue) => ({ ...issue, path: joinPath(path, key, issue.path) })));
           throw issues;
         }
       }
@@ -125,7 +131,10 @@ export const z = {
         try {
           out[key] = fieldSchema.parse((value as Record<string, unknown>)[key]);
         } catch (caught) {
-          issues.push(...(caught as Issue[]).map((issue) => ({ ...issue, path: joinPath(path, key, issue.path) })));
+          const list = Array.isArray(caught)
+            ? (caught as Issue[])
+            : [{ path: "", message: caught instanceof Error ? caught.message : String(caught) }];
+          issues.push(...list.map((issue) => ({ ...issue, path: joinPath(path, key, issue.path) })));
           throw issues;
         }
       }

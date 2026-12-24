@@ -128,17 +128,21 @@ pub fn is_blocked_ip(ip: IpAddr) -> bool {
                 return is_blocked_ip(IpAddr::V4(v4));
             }
             let segs = v6.segments();
-            // Deprecated IPv4-compatible IPv6 addresses (::a.b.c.d)
-            if segs[0] == 0 && segs[1] == 0 && segs[2] == 0 && segs[3] == 0 && segs[4] == 0 && segs[5] == 0 {
-                if segs[6] != 0 || segs[7] > 1 {
-                    let v4 = std::net::Ipv4Addr::new(
-                        (segs[6] >> 8) as u8,
-                        segs[6] as u8,
-                        (segs[7] >> 8) as u8,
-                        segs[7] as u8,
-                    );
-                    return is_blocked_ip(IpAddr::V4(v4));
-                }
+            // Deprecated IPv4-compatible (::a.b.c.d) and IPv4-translated (::ffff:0:a.b.c.d) addresses
+            if segs[0] == 0
+                && segs[1] == 0
+                && segs[2] == 0
+                && segs[3] == 0
+                && ((segs[4] == 0 && segs[5] == 0 && (segs[6] != 0 || segs[7] > 1))
+                    || (segs[4] == 0xffff && segs[5] == 0))
+            {
+                let v4 = std::net::Ipv4Addr::new(
+                    (segs[6] >> 8) as u8,
+                    segs[6] as u8,
+                    (segs[7] >> 8) as u8,
+                    segs[7] as u8,
+                );
+                return is_blocked_ip(IpAddr::V4(v4));
             }
             v6.is_loopback()
                 || v6.is_unspecified()
@@ -221,12 +225,10 @@ fn parse_nonstandard_ipv4(h: &str) -> Option<std::net::Ipv4Addr> {
 
 /// Truncate string safely on a UTF-8 char boundary to at most `max_chars` Unicode scalar values.
 pub fn truncate_chars(s: &str, max_chars: usize) -> String {
-    if s.chars().count() <= max_chars {
-        return s.to_string();
+    match s.char_indices().nth(max_chars) {
+        None => s.to_string(),
+        Some((byte_idx, _)) => format!("{}...[truncated]", &s[..byte_idx]),
     }
-    let mut out: String = s.chars().take(max_chars).collect();
-    out.push_str("...[truncated]");
-    out
 }
 
 /// Strip optional `data:<mime>;base64,` prefix and ASCII whitespace from a base64 payload.
@@ -330,6 +332,7 @@ mod tests {
         assert!(is_private_host("0.0.0.0"));
         assert!(is_private_host("[::1]"));
         assert!(is_private_host("[::ffff:127.0.0.1]"));
+        assert!(is_private_host("[::ffff:0:127.0.0.1]"));
         assert!(is_private_host("[::127.0.0.1]"));
         assert!(is_private_host("[64:ff9b::127.0.0.1]"));
         assert!(is_private_host("[2002:7f00:0001::1]"));

@@ -3,8 +3,8 @@ use serde_json::{json, Map, Value};
 
 use crate::relay_client::RelayClient;
 use crate::tools::{
-    image_content, insert_opt, json_content, opt_array, opt_bool, opt_enum, opt_f64,
-    opt_i64_range, opt_pos_f64, opt_str, read_only_ann, require_str, require_str_array,
+    image_content, insert_opt, json_content, opt_array, opt_bool, opt_enum, opt_i64_range,
+    opt_min_f64, opt_pos_f64, opt_str, read_only_ann, require_str, require_str_array,
     text_content, tool_spec,
 };
 use crate::util::{
@@ -102,7 +102,7 @@ pub fn specs() -> Vec<Value> {
         ),
         tool_spec(
             "get_tree_summary",
-            "Compact indented text summary of a node's subtree: one line per node with type, name, id, and dimensions. Much cheaper than get_tree or get_jsx for understanding structure. Use it to orient before diving into specific nodes. Depth defaults to 3, max 10; nodes past the depth show a child-count hint.",
+            "Compact indented text summary of a node's subtree: one line per node with type, name, id, and dimensions. Much cheaper than get_tree for understanding structure. Use it to orient before diving into specific nodes. Depth defaults to 3, max 10; nodes past the depth show a child-count hint.",
             json!({
                 "type": "object",
                 "properties": {
@@ -386,7 +386,7 @@ async fn find_nodes(args: &Value, relay: &RelayClient, compact: bool) -> Result<
         }
     }
     if checks.is_empty() {
-        checks.push("true".to_string());
+        return Err("pass text, color, filters, or a combination".to_string());
     }
 
     let page_expr = match page_id {
@@ -523,7 +523,7 @@ async fn get_layout(args: &Value, relay: &RelayClient) -> Result<Value, String> 
     insert_opt(
         &mut params,
         "tolerance",
-        opt_f64(args, "tolerance")?.map(|v| json!(v)),
+        opt_min_f64(args, "tolerance", 0.0)?.map(|v| json!(v)),
     );
     insert_opt(
         &mut params,
@@ -621,12 +621,7 @@ async fn get_selection(relay: &RelayClient, compact: bool) -> Result<Value, Stri
                     return Ok(json_content(&payload, compact));
                 }
             }
-            let payload = json!({
-                "count": 0,
-                "nodes": [],
-                "error": err,
-            });
-            Ok(json_content(&payload, compact))
+            Err(err)
         }
     }
 }

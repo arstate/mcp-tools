@@ -230,6 +230,7 @@ async function renderLayout(
     canvas.resize(width, height);
     canvas.x = node.x + width + 200;
     canvas.y = node.y;
+    canvas.clipsContent = false;
     canvas.fills = [{ type: "SOLID", color: { r: 1, g: 1, b: 1 } }];
 
     const label = (text: string, x: number, y: number, color: RGB, size = 6) => {
@@ -317,7 +318,9 @@ async function renderLayout(
       label(`${m.edge} off by ${R.round(Math.abs(m.at - m.column), 1)}`, Math.max(m.at, m.column) + 2, y - 3, RED);
     }
 
-    const bytes = await canvas.exportAsync({ format: "PNG", constraint: { type: "SCALE", value: 2 } });
+    const MAX_DIM = 2048;
+    const scale = Math.min(2, Math.max(0.1, MAX_DIM / Math.max(width, height)));
+    const bytes = await canvas.exportAsync({ format: "PNG", constraint: { type: "SCALE", value: scale } });
     return { data: bytesToBase64(bytes), mimeType: "image/png", note };
   } finally {
     canvas.remove();

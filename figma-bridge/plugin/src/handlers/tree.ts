@@ -65,7 +65,8 @@ function summarize(node: BaseNode, depth: number, maxDepth: number, filter: RegE
 }
 
 const NODE_KEYS = [
-  "fills", "strokes", "effects", "constraints", "layoutMode",
+  "x", "y", "width", "height", "rotation", "blendMode", "clipsContent",
+  "fills", "strokes", "strokeWeight", "effects", "constraints", "layoutMode",
   "primaryAxisAlignItems", "counterAxisAlignItems", "itemSpacing",
   "paddingLeft", "paddingRight", "paddingTop", "paddingBottom",
   "cornerRadius", "opacity", "visible", "characters", "fontSize",

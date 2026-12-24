@@ -21,7 +21,7 @@ figma.on("selectionchange", () => {
         height: Math.round(n.height),
         parentId: n.parent ? n.parent.id : null,
         parentName: n.parent ? n.parent.name : null,
-        characters: n.type === "TEXT" ? n.characters : undefined,
+        characters: n.type === "TEXT" ? n.characters.slice(0, 200) : undefined,
       })),
     });
   } catch {}

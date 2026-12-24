@@ -75,12 +75,11 @@ async fn rename_pages(args: &Value, relay: &RelayClient, compact: bool) -> Resul
     let updates = require_array(args, "updates")?;
     let mut mapped = Vec::with_capacity(updates.len());
     for u in updates {
-        let obj = u
-            .as_object()
-            .ok_or_else(|| "each entry in 'updates' must be an object".to_string())?;
-        let val = Value::Object(obj.clone());
-        let id = require_str(&val, "page_id")?;
-        let new_name = require_str(&val, "name")?;
+        if !u.is_object() {
+            return Err("each entry in 'updates' must be an object".to_string());
+        }
+        let id = require_str(u, "page_id")?;
+        let new_name = require_str(u, "name")?;
         mapped.push(json!({ "id": id, "name": new_name }));
     }
     let updates_json = js_literal(&mapped)?;

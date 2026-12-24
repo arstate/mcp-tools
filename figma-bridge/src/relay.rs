@@ -13,7 +13,7 @@ use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
 use tokio_tungstenite::tungstenite::protocol::{CloseFrame, WebSocketConfig};
 use tokio_tungstenite::tungstenite::Message;
 
-use crate::util::{CALL_TIMEOUT_MS, MAX_WS_MESSAGE_BYTES, REPLACED_CODE};
+use crate::util::{now_ms, CALL_TIMEOUT_MS, MAX_WS_MESSAGE_BYTES, REPLACED_CODE};
 
 const MAX_CLIENTS: usize = 32;
 const MAX_PENDING_CALLS: usize = 128;
@@ -44,6 +44,7 @@ struct PendingCall {
 struct SelectionSnapshot {
     nodes: Value,
     count: Value,
+    at: u64,
 }
 
 struct RelayState {
@@ -76,7 +77,15 @@ impl RelayState {
                 "ok": false,
                 "error": err_msg,
             });
-            let _ = p.client_tx.try_send(Message::Text(payload.to_string()));
+            let text = Message::Text(payload.to_string());
+            if let Err(tokio::sync::mpsc::error::TrySendError::Full(msg)) =
+                p.client_tx.try_send(text)
+            {
+                let tx = p.client_tx.clone();
+                tokio::spawn(async move {
+                    let _ = tokio::time::timeout(Duration::from_secs(2), tx.send(msg)).await;
+                });
+            }
         }
     }
 
@@ -118,7 +127,12 @@ pub async fn run_relay_daemon(addr: &str) -> Result<(), String> {
                     eprintln!("[relay] listening on ws://{v6_addr}");
                     Some(l)
                 }
-                Err(_) => None,
+                Err(e) => {
+                    eprintln!(
+                        "[relay] WARNING: could not bind IPv6 loopback {v6_addr}: {e} (IPv6-first localhost may hit another listener)"
+                    );
+                    None
+                }
             }
         }
         _ => None,
@@ -164,10 +178,11 @@ async fn serve_listeners(listeners: Vec<TcpListener>) -> Result<(), String> {
 }
 
 fn ws_config() -> WebSocketConfig {
-    let mut cfg = WebSocketConfig::default();
-    cfg.max_message_size = Some(MAX_WS_MESSAGE_BYTES);
-    cfg.max_frame_size = Some(MAX_WS_MESSAGE_BYTES);
-    cfg
+    WebSocketConfig {
+        max_message_size: Some(MAX_WS_MESSAGE_BYTES),
+        max_frame_size: Some(MAX_WS_MESSAGE_BYTES),
+        ..Default::default()
+    }
 }
 
 fn is_forbidden_origin(role: Role, origin: &str) -> bool {
@@ -177,6 +192,12 @@ fn is_forbidden_origin(role: Role, origin: &str) -> bool {
         // Sandboxed Figma Desktop plugin iframe sends `Origin: null` (or no Origin).
         // Reject any web/extension origin so browser tabs cannot hijack `/plugin`.
         Role::Plugin => !origin.eq_ignore_ascii_case("null"),
+    }
+}
+
+async fn send_reliable(tx: &mpsc::Sender<Message>, msg: Message) {
+    if let Err(tokio::sync::mpsc::error::TrySendError::Full(m)) = tx.try_send(msg) {
+        let _ = tokio::time::timeout(Duration::from_secs(2), tx.send(m)).await;
     }
 }
 
@@ -245,6 +266,8 @@ async fn handle_conn(stream: TcpStream, _peer: SocketAddr, state: Arc<Mutex<Rela
                 code: CloseCode::Policy,
                 reason: "too many server clients".into(),
             })));
+            drop(tx);
+            let _ = tokio::time::timeout(Duration::from_millis(250), writer).await;
             return;
         }
         let id = st.next_conn_id;
@@ -253,10 +276,20 @@ async fn handle_conn(stream: TcpStream, _peer: SocketAddr, state: Arc<Mutex<Rela
             Role::Plugin => {
                 if let Some(old) = st.plugin.take() {
                     st.reject_all_pending("Figma plugin replaced by a newer window. Retry.");
-                    let _ = old.tx.try_send(Message::Close(Some(CloseFrame {
+                    let close = Message::Close(Some(CloseFrame {
                         code: CloseCode::Library(REPLACED_CODE),
                         reason: "replaced by a newer plugin window".into(),
-                    })));
+                    }));
+                    if let Err(tokio::sync::mpsc::error::TrySendError::Full(msg)) =
+                        old.tx.try_send(close)
+                    {
+                        let old_tx = old.tx.clone();
+                        tokio::spawn(async move {
+                            let _ =
+                                tokio::time::timeout(Duration::from_secs(2), old_tx.send(msg))
+                                    .await;
+                        });
+                    }
                 }
                 st.plugin = Some(TxHandle {
                     conn_id: id,
@@ -271,6 +304,7 @@ async fn handle_conn(stream: TcpStream, _peer: SocketAddr, state: Arc<Mutex<Rela
                         "event": "selectionchange",
                         "nodes": sel.nodes,
                         "count": sel.count,
+                        "at": sel.at,
                     });
                     let _ = tx.try_send(Message::Text(replay.to_string()));
                 }
@@ -371,13 +405,15 @@ async fn handle_plugin_msg(
             let count = msg
                 .get("count")
                 .and_then(Value::as_u64)
-                .map(|n| json!(n.min(node_len.max(10_000) as u64)))
+                .map(|n| json!(n.min(node_len as u64)))
                 .unwrap_or_else(|| json!(node_len));
+            let at = now_ms();
             let payload = Message::Text(
                 json!({
                     "event": "selectionchange",
                     "nodes": nodes.clone(),
                     "count": count.clone(),
+                    "at": at,
                 })
                 .to_string(),
             );
@@ -385,7 +421,7 @@ async fn handle_plugin_msg(
             if st.plugin.as_ref().map(|p| p.conn_id) != Some(conn_id) {
                 return;
             }
-            st.last_selection = Some(SelectionSnapshot { nodes, count });
+            st.last_selection = Some(SelectionSnapshot { nodes, count, at });
             let mut dead = Vec::new();
             for (&cid, client_tx) in &st.clients {
                 if client_tx.try_send(payload.clone()).is_err() {
@@ -432,7 +468,7 @@ async fn handle_plugin_msg(
                 "error": err,
             })
         };
-        let _ = p.client_tx.try_send(Message::Text(reply.to_string()));
+        send_reliable(&p.client_tx, Message::Text(reply.to_string())).await;
     }
 }
 
@@ -510,7 +546,7 @@ async fn handle_server_msg(
                 "ok": false,
                 "error": format!("Figma call {method_name} timed out after {}s", CALL_TIMEOUT_MS / 1000),
             });
-            let _ = p.client_tx.try_send(Message::Text(err.to_string()));
+            send_reliable(&p.client_tx, Message::Text(err.to_string())).await;
         }
     });
 
