@@ -107,26 +107,60 @@ pub async fn run_relay_daemon(addr: &str) -> Result<(), String> {
         .await
         .map_err(|e| format!("failed to bind relay on {addr}: {e}"))?;
     eprintln!("[relay] listening on ws://{addr}");
-    serve_listener(listener).await
+
+    // ponytail: also bind [::1]:<port> when running on 127.0.0.1 so `localhost` works on IPv6-first systems;
+    // remove best-effort path only if dual-stack listener replaces it.
+    let v6_listener = match addr.parse::<SocketAddr>() {
+        Ok(SocketAddr::V4(v4)) if v4.ip().is_loopback() => {
+            let v6_addr = SocketAddr::from(([0, 0, 0, 0, 0, 0, 0, 1], v4.port()));
+            match TcpListener::bind(v6_addr).await {
+                Ok(l) => {
+                    eprintln!("[relay] listening on ws://{v6_addr}");
+                    Some(l)
+                }
+                Err(_) => None,
+            }
+        }
+        _ => None,
+    };
+
+    if let Some(l6) = v6_listener {
+        serve_listeners(vec![listener, l6]).await
+    } else {
+        serve_listener(listener).await
+    }
 }
 
 pub async fn serve_listener(listener: TcpListener) -> Result<(), String> {
-    let state = Arc::new(Mutex::new(RelayState::new()));
+    serve_listeners(vec![listener]).await
+}
 
-    loop {
-        let (stream, peer) = match listener.accept().await {
-            Ok(v) => v,
-            Err(e) => {
-                eprintln!("[relay] accept error: {e}");
-                tokio::time::sleep(Duration::from_millis(50)).await;
-                continue;
-            }
-        };
+async fn serve_listeners(listeners: Vec<TcpListener>) -> Result<(), String> {
+    let state = Arc::new(Mutex::new(RelayState::new()));
+    let mut set = tokio::task::JoinSet::new();
+
+    for listener in listeners {
         let state_clone = state.clone();
-        tokio::spawn(async move {
-            handle_conn(stream, peer, state_clone).await;
+        set.spawn(async move {
+            loop {
+                let (stream, peer) = match listener.accept().await {
+                    Ok(v) => v,
+                    Err(e) => {
+                        eprintln!("[relay] accept error: {e}");
+                        tokio::time::sleep(Duration::from_millis(50)).await;
+                        continue;
+                    }
+                };
+                let st = state_clone.clone();
+                tokio::spawn(async move {
+                    handle_conn(stream, peer, st).await;
+                });
+            }
         });
     }
+
+    while set.join_next().await.is_some() {}
+    Ok(())
 }
 
 fn ws_config() -> WebSocketConfig {

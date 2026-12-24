@@ -6,7 +6,7 @@
  * exponential backoff, capped at 10s.
  */
 
-const RELAY_URL = "ws://127.0.0.1:4395/plugin";
+const RELAY_URL = "ws://localhost:4395/plugin";
 const MAX_BACKOFF_MS = 10_000;
 const REPLACED_CODE = 4001;
 const HEARTBEAT_MS = 20_000;
