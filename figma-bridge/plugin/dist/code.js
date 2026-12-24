@@ -881,7 +881,7 @@
     node.fills = fills;
     return { id: node.id, fills: serialize(node.fills) };
   });
-  var setStrokes = method(z.object({ nodeId: z.string(), strokes: z.array(z.any()), strokeWeight: z.number().nonnegative().optional() }), async ({ nodeId, strokes, strokeWeight }) => {
+  var setStrokes = method(z.object({ nodeId: z.string(), strokes: z.array(z.any()), strokeWeight: z.number().min(0).optional() }), async ({ nodeId, strokes, strokeWeight }) => {
     const node = await requireNode(nodeId);
     if (!("strokes" in node))
       throw new Error(`node ${nodeId} (${node.type}) has no strokes`);

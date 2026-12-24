@@ -169,7 +169,7 @@ export const setFills = method(
 );
 
 export const setStrokes = method(
-  z.object({ nodeId: z.string(), strokes: z.array(z.any()), strokeWeight: z.number().nonnegative().optional() }),
+  z.object({ nodeId: z.string(), strokes: z.array(z.any()), strokeWeight: z.number().min(0).optional() }),
   async ({ nodeId, strokes, strokeWeight }) => {
     const node = await requireNode(nodeId);
     if (!("strokes" in node)) throw new Error(`node ${nodeId} (${node.type}) has no strokes`);
