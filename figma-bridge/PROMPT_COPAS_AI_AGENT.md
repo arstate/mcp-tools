@@ -15,29 +15,22 @@ cd "$HOME/figma-bridge"
 ```
 *(Atau gunakan direktori aktif saat ini jika sudah berada di dalam folder figma-bridge).*
 
-### Langkah 2: Verifikasi Bun & Jalankan Setup
-Pastikan runtime `bun` sudah terpasang. Jika belum terpasang, pasang Bun:
-```bash
-curl -fsSL https://bun.sh/install | bash
-export PATH="$HOME/.bun/bin:$PATH"
-```
-Kemudian jalankan skrip setup otomatis:
+### Langkah 2: Jalankan Setup (Pure Rust)
+Pastikan `cargo` (Rust) sudah terpasang, lalu jalankan skrip setup otomatis:
 ```bash
 chmod +x setup.sh && ./setup.sh
 ```
-Skrip ini akan menginstall dependensi server, memverifikasi build plugin, memastikan relay WebSocket port `4395` aktif di background, dan menjalankan smoke test.
+Skrip ini akan membuild binary pure-Rust `figma-bridge-mcp`, menginstall ke `~/.local/bin/figma-bridge-mcp`, memverifikasi `plugin/dist/`, dan menjalankan self-check.
 
 ### Langkah 3: Daftarkan MCP Server ke Konfigurasi Agent
-Tambahkan server `figma-bridge` ke file konfigurasi MCP kamu.
-Path absolut script server adalah: `<PATH_REPOSITORI>/server/index.ts`.
+Tambahkan server `figma-bridge` ke file konfigurasi MCP kamu:
 
 Contoh konfigurasi JSON:
 ```json
 {
   "mcpServers": {
     "figma-bridge": {
-      "command": "bun",
-      "args": ["<PATH_REPOSITORI_ABSOLUT>/server/index.ts"]
+      "command": "figma-bridge-mcp"
     }
   }
 }

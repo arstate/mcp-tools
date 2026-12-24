@@ -32,9 +32,8 @@ flowchart LR
     D -. "Figma Plugin API" .- E["plugin/dist/code.js<br>(Development Plugin)"]
 ```
 
-- **`src/` -> `figma-bridge-mcp`**: Single pure-Rust cross-OS binary (Linux, macOS, Windows). Mode default = stdio MCP server (30 tools), `--relay` = local WebSocket relay daemon `ws://127.0.0.1:4395`, `--self-check` & `--smoke` = diagnostics.
-- **`plugin/`**: Pre-built Figma Desktop plugin (`dist/code.js` + `dist/ui.html`). Terhubung ke relay WebSocket lokal dan mengeksekusi aksi kanvas via Plugin API.
-- **`server/`**: Legacy Bun/TypeScript implementation (disimpan sebagai referensi selama transisi).
+- **`src/` -> `figma-bridge-mcp`**: Single pure-Rust cross-OS binary (Linux, macOS, Windows). Mode default = stdio MCP server (30 tools), `--relay` = local WebSocket relay daemon `ws://127.0.0.1:4395`, `--call`/`--exec` = CLI direct runner, `--self-check` & `--smoke` = diagnostics.
+- **`plugin/`**: Pre-built Figma Desktop plugin (`dist/code.js` + `dist/ui.html`). Terhubung ke relay WebSocket lokal dan mengeksekusi aksi kanvas via Plugin API (JS wajib karena sandbox Figma hanya menjalankan JS).
 
 ---
 

@@ -25,6 +25,68 @@ async fn main() {
                 std::process::exit(1);
             }
         }
+        Some("--call") => {
+            let method = match args.get(1) {
+                Some(m) if !m.trim().is_empty() => m.as_str(),
+                _ => {
+                    eprintln!("usage: figma-bridge-mcp --call <method> [json-params]");
+                    std::process::exit(2);
+                }
+            };
+            let params: Value = match args.get(2) {
+                Some(raw) => match serde_json::from_str(raw) {
+                    Ok(v) => v,
+                    Err(e) => {
+                        eprintln!("invalid JSON params: {e}");
+                        std::process::exit(2);
+                    }
+                },
+                None => json!({}),
+            };
+            let relay = relay_client::RelayClient::new();
+            match relay.call_plugin(method, params).await {
+                Ok(v) => {
+                    println!("{}", serde_json::to_string_pretty(&v).unwrap_or_else(|_| v.to_string()));
+                }
+                Err(e) => {
+                    eprintln!("{e}");
+                    std::process::exit(1);
+                }
+            }
+        }
+        Some("--exec") => {
+            let code = match args.get(1).map(String::as_str) {
+                Some("-f") => match args.get(2) {
+                    Some(path) => match std::fs::read_to_string(path) {
+                        Ok(s) => s,
+                        Err(e) => {
+                            eprintln!("failed to read {path}: {e}");
+                            std::process::exit(1);
+                        }
+                    },
+                    None => {
+                        eprintln!("usage: figma-bridge-mcp --exec -f <file>");
+                        std::process::exit(2);
+                    }
+                },
+                Some(_) => args[1..].join(" "),
+                None => {
+                    eprintln!("usage: figma-bridge-mcp --exec <code | -f file>");
+                    std::process::exit(2);
+                }
+            };
+            let relay = relay_client::RelayClient::new();
+            match relay.exec(&code).await {
+                Ok(v) => {
+                    let out = v.get("value").unwrap_or(&v);
+                    println!("{}", serde_json::to_string_pretty(out).unwrap_or_else(|_| out.to_string()));
+                }
+                Err(e) => {
+                    eprintln!("{e}");
+                    std::process::exit(1);
+                }
+            }
+        }
         Some("--self-check") => {
             run_self_check();
         }
@@ -43,6 +105,8 @@ async fn main() {
                  Usage:\n  \
                  figma-bridge-mcp              Run MCP JSON-RPC server over stdio\n  \
                  figma-bridge-mcp --relay      Run local WebSocket relay on {RELAY_ADDR}\n  \
+                 figma-bridge-mcp --call <method> [json] Call a plugin method directly via relay\n  \
+                 figma-bridge-mcp --exec <code|-f file>  Execute JS in Figma Plugin API via relay\n  \
                  figma-bridge-mcp --self-check Verify binary, tools, OS paths, and relay config\n  \
                  figma-bridge-mcp --smoke      Run internal MCP initialize/list/get_guide smoke test"
             );
