@@ -1,16 +1,25 @@
+param(
+  [ValidateSet("all", "office", "figcraft")]
+  [string]$Only = "all"
+)
+
 $ErrorActionPreference = "Stop"
 
 $RootDir = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
 
-Write-Host "=== [1/2] Setting up artcraft-office-mcp ==="
-& powershell -ExecutionPolicy Bypass -File (Join-Path $RootDir "artcraft-office-mcp\scripts\setup.ps1")
+if ($Only -eq "all" -or $Only -eq "office") {
+  Write-Host "=== Setting up artcraft-office-mcp (office) ==="
+  & powershell -ExecutionPolicy Bypass -File (Join-Path $RootDir "artcraft-office-mcp\scripts\setup.ps1")
+  Write-Host ""
+}
 
-Write-Host ""
-Write-Host "=== [2/2] Setting up artcraft-figcraft-mcp ==="
-& powershell -ExecutionPolicy Bypass -File (Join-Path $RootDir "artcraft-figcraft-mcp\scripts\setup.ps1")
+if ($Only -eq "all" -or $Only -eq "figcraft") {
+  Write-Host "=== Setting up artcraft-figcraft-mcp (figcraft) ==="
+  & powershell -ExecutionPolicy Bypass -File (Join-Path $RootDir "artcraft-figcraft-mcp\scripts\setup.ps1")
+  Write-Host ""
+}
 
-Write-Host ""
-Write-Host "=== [3/3] Installing shared mcp-router skill ==="
+Write-Host "=== Installing shared mcp-router skill ==="
 $RouterSrc = Join-Path $RootDir "skills\mcp-router"
 $RouterDst = Join-Path $HOME ".agents\skills\mcp-router"
 if (Test-Path $RouterSrc) {
@@ -19,4 +28,4 @@ if (Test-Path $RouterSrc) {
 }
 
 Write-Host ""
-Write-Host "ALL MCP TOOLS INSTALLED & REGISTERED!"
+Write-Host "SETUP COMPLETE ($Only)!"
