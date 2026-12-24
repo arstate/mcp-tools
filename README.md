@@ -2,12 +2,13 @@
 
 Unified monorepo of pure-Rust ArtCraft MCP servers, cross-OS installers, and AI agent skills.
 
-## Projects Included
+## Projects & Skills Included
 
-| Folder | MCP Name | Target Apps | Tools |
+| Folder | Type / MCP Name | Target Apps | Details |
 |---|---|---|---|
-| `artcraft-office-mcp/` | `office` | WordCraft, GridCraft, DeckCraft, PdfCraft + ArtCraft Launcher | 24 tools |
-| `artcraft-figcraft-mcp/` | `figcraft` | FigCraft (UI design, auto-layout, components, prototypes, SVG/PNG/PDF) | 12 tools |
+| `artcraft-office-mcp/` | MCP `office` | WordCraft, GridCraft, DeckCraft, PdfCraft + ArtCraft Launcher | 24 tools |
+| `artcraft-figcraft-mcp/` | MCP `figcraft` | FigCraft (UI design, auto-layout, components, prototypes, SVG/PNG/PDF) | 12 tools |
+| `skills/mcp-router/` | Agent Skill `mcp-router` | Pre-flight MCP discovery & user choice gate | Routes poster, SVG, vector, UI, deck, doc, PDF tasks to active MCPs |
 
 ---
 
