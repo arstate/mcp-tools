@@ -3,8 +3,8 @@
   "mcpServers": {
     "figma-bridge": {
       "type": "stdio",
-      "command": "bun",
-      "args": ["${PLUGIN_ROOT}/server/index.ts"]
+      "command": "figma-bridge-mcp",
+      "args": []
     }
   }
 }

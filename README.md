@@ -8,7 +8,7 @@ Unified monorepo of MCP servers (`office-mcp`, `figcraft`, `figma-bridge`), cros
 mcp tools/
 ├── office-mcp/       # Pure-Rust MCP `office` (WordCraft, GridCraft, DeckCraft, PdfCraft)
 ├── figcraft/         # Pure-Rust MCP `figcraft` (FigCraft UI/vector/prototype design)
-├── figma-bridge/     # Bun MCP `figma-bridge` + Figma Desktop plugin (2-way Plugin API)
+├── figma-bridge/     # Pure-Rust MCP `figma-bridge` + relay + Figma Desktop plugin
 ├── skills/
 │   └── mcp-router/   # Shared pre-flight MCP discovery & user choice gate skill
 └── scripts/
@@ -22,7 +22,7 @@ mcp tools/
 |---|---|---|---|
 | `office-mcp/` | MCP `office` | WordCraft, GridCraft, DeckCraft, PdfCraft + ArtCraft Launcher | 24 tools (Pure Rust) |
 | `figcraft/` | MCP `figcraft` | FigCraft (UI design, auto-layout, components, prototypes, SVG/PNG/PDF) | 12 tools (Pure Rust, zero-click live GUI) |
-| `figma-bridge/` | MCP `figma-bridge` | Figma Desktop (bidirectional read/write via Plugin API + WebSocket relay `127.0.0.1:4395`) | 30 tools (Bun + Figma Plugin) |
+| `figma-bridge/` | MCP `figma-bridge` | Figma Desktop (bidirectional read/write via Plugin API + WebSocket relay `127.0.0.1:4395`) | 30 tools (Pure Rust binary `figma-bridge-mcp` + Figma Plugin) |
 | `skills/mcp-router/` | Agent Skill `mcp-router` | Pre-flight MCP discovery & user choice gate | Routes poster, SVG, vector, UI, deck, doc, PDF tasks to active MCPs |
 
 ---
@@ -39,7 +39,7 @@ When the user asks you to set up this repository, **DO NOT install everything bl
      - **PdfCraft:** Read, merge, split, annotate, watermark, and OCR `.pdf` files.
    - **`figcraft` (`figcraft/`, 12 tools)** — Native Design, Vector & UI Prototyping (Offline Pure Rust):
      - **FigCraft:** Create/edit frames, auto-layout, components, design tokens/variables, vector SVG paths, prototypes, and export PNG/SVG/PDF/Mermaid boards with zero-click live GUI auto-launch.
-   - **`figma-bridge` (`figma-bridge/`, 30 tools)** — Bidirectional Figma Desktop Control (Bun + Plugin):
+   - **`figma-bridge` (`figma-bridge/`, 30 tools)** — Bidirectional Figma Desktop Control (Pure Rust + Plugin):
      - **Figma Desktop:** Read/write live Figma Desktop canvas via local WebSocket relay (`ws://127.0.0.1:4395`) — tree/layout inspection, overlap detection, auto-layout frames, multi-font text, SVG import, image fills, screenshots, and arbitrary Plugin API `execute`.
    - **Shared Skill (`skills/mcp-router`)** — Automatically installed so the AI asks which active MCP to use before creating posters, SVGs, vectors, UIs, decks, or docs.
 
@@ -69,7 +69,8 @@ When the user asks you to set up this repository, **DO NOT install everything bl
    ```bash
    ~/.local/bin/artcraft-office-mcp --self-check   # if office installed
    ~/.local/bin/artcraft-figcraft-mcp --self-check # if figcraft installed
-   bun figma-bridge/server/smoke.ts                # if figma-bridge installed
+   ~/.local/bin/figma-bridge-mcp --self-check      # if figma-bridge installed
+   ~/.local/bin/figma-bridge-mcp --smoke           # internal MCP smoke test
    ```
    Confirm `~/.config/opencode/opencode.json` contains the chosen server(s) under `mcp.servers`.
 

@@ -1,7 +1,7 @@
 # 🎨 Figma Bridge MCP (`figma-bridge`)
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Runtime: Bun](https://img.shields.io/badge/Runtime-Bun-f472b6.svg)](https://bun.sh)
+[![Runtime: Rust](https://img.shields.io/badge/Runtime-Pure%20Rust-orange.svg)](https://www.rust-lang.org)
 [![Platform: Linux | macOS | Windows](https://img.shields.io/badge/Platform-Linux%20%7C%20macOS%20%7C%20Windows-brightgreen.svg)](#)
 [![Target: Figma Desktop](https://img.shields.io/badge/Target-Figma%20Desktop-ff7262.svg)](https://figma.com)
 
@@ -26,23 +26,24 @@ Kirim prompt tersebut ke AI Agent Anda, dan agent akan otomatis menginstall depe
 
 ```mermaid
 flowchart LR
-    A["AI Agent Client<br>(Antigravity / Claude / Cursor)"] -- "stdio (JSON-RPC)" --> B["server/index.ts<br>(MCP Server)"]
-    B -- "WebSocket localhost:4395" --> C["server/relay.ts<br>(Daemon Relay)"]
-    D["Figma Desktop App<br>(Canvas Aktif)"] -- "WebSocket localhost:4395" --> C
+    A["AI Agent Client<br>(OpenCode / Antigravity / Claude / Cursor)"] -- "stdio (JSON-RPC)" --> B["figma-bridge-mcp<br>(Pure-Rust MCP Server)"]
+    B -- "WebSocket 127.0.0.1:4395" --> C["figma-bridge-mcp --relay<br>(Daemon Relay)"]
+    D["Figma Desktop App<br>(Canvas Aktif)"] -- "WebSocket 127.0.0.1:4395" --> C
     D -. "Figma Plugin API" .- E["plugin/dist/code.js<br>(Development Plugin)"]
 ```
 
-- **`server/index.ts`**: MCP server berbasis stdio yang berkomunikasi dengan client LLM. Menerjemahkan setiap tool call menjadi pesan WebSocket ke relay.
-- **`server/relay.ts`**: Daemon relay ringan pada port `ws://127.0.0.1:4395`. Berjalan mandiri di latar belakang sehingga beberapa sesi AI agent dapat berbagi satu koneksi kanvas aktif tanpa `EADDRINUSE`.
-- **`plugin/`**: Figma plugin yang berjalan di Figma Desktop. Terhubung ke relay WebSocket lokal, mengeksekusi aksi kanvas via Plugin API, dan mengembalikan hasil ke agent. Plugin memiliki fitur auto-reconnect jika relay di-restart.
+- **`src/` -> `figma-bridge-mcp`**: Single pure-Rust cross-OS binary (Linux, macOS, Windows). Mode default = stdio MCP server (30 tools), `--relay` = local WebSocket relay daemon `ws://127.0.0.1:4395`, `--self-check` & `--smoke` = diagnostics.
+- **`plugin/`**: Pre-built Figma Desktop plugin (`dist/code.js` + `dist/ui.html`). Terhubung ke relay WebSocket lokal dan mengeksekusi aksi kanvas via Plugin API.
+- **`server/`**: Legacy Bun/TypeScript implementation (disimpan sebagai referensi selama transisi).
 
 ---
 
 ## 📋 Persyaratan
 
-1. **[Bun](https://bun.sh)** v1.1 atau yang lebih baru.
+1. **[Rust / Cargo](https://rustup.rs)** (untuk build binary `figma-bridge-mcp`).
 2. **Aplikasi Figma Desktop** (Linux, macOS, atau Windows). *Plugin development memerlukan aplikasi Desktop; browser web Figma membatasi akses WebSocket lokal.*
 3. Hak edit (*edit access*) pada file Figma yang sedang dibuka.
+*(Bun/Node hanya dibutuhkan jika memodifikasi source di `plugin/src/`.)*
 
 ---
 
@@ -56,13 +57,12 @@ chmod +x setup.sh
 ./setup.sh
 ```
 
-Skrip `setup.sh` akan:
-1. Memeriksa runtime Bun.
-2. Memeriksa dependensi server (`bun install`).
-3. Memverifikasi bundle plugin (`plugin/dist/code.js`).
-4. Memastikan relay daemon berjalan di background pada port `4395`.
-5. Menjalankan MCP smoke test.
-6. Menampilkan path absolut file manifest plugin untuk diimpor ke Figma.
+Skrip `setup.sh` (Linux/macOS) / `setup.ps1` (Windows) akan:
+1. Memeriksa toolchain Cargo/Rust.
+2. Build release binary `figma-bridge-mcp` dan install ke `~/.local/bin/`.
+3. Memverifikasi bundle plugin (`plugin/dist/code.js` & `dist/ui.html`).
+4. Menjalankan `--self-check` dan `--smoke`.
+5. Menampilkan path absolut `plugin/manifest.json` dan contoh config MCP.
 
 ---
 
@@ -77,7 +77,7 @@ Skrip `setup.sh` akan:
 
 ### 2. Mulai WebSocket Relay Daemon
 ```bash
-bun server/relay.ts
+~/.local/bin/figma-bridge-mcp --relay
 ```
 *(Atau biarkan server MCP menjalankannya secara otomatis pada panggilan tool pertama).*
 
@@ -90,8 +90,7 @@ Tambahkan konfigurasi berikut ke MCP client pilihan Anda:
 {
   "mcpServers": {
     "figma-bridge": {
-      "command": "bun",
-      "args": ["/ABSOLUTE/PATH/TO/figma-bridge/server/index.ts"]
+      "command": "/ABSOLUTE/PATH/TO/.local/bin/figma-bridge-mcp"
     }
   }
 }
@@ -106,8 +105,7 @@ Tambahkan konfigurasi berikut ke MCP client pilihan Anda:
 {
   "mcpServers": {
     "figma-bridge": {
-      "command": "bun",
-      "args": ["/ABSOLUTE/PATH/TO/figma-bridge/server/index.ts"]
+      "command": "/ABSOLUTE/PATH/TO/.local/bin/figma-bridge-mcp"
     }
   }
 }
@@ -118,8 +116,7 @@ Tambahkan konfigurasi berikut ke MCP client pilihan Anda:
 {
   "mcpServers": {
     "figma-bridge": {
-      "command": "bun",
-      "args": ["/ABSOLUTE/PATH/TO/figma-bridge/server/index.ts"]
+      "command": "/ABSOLUTE/PATH/TO/.local/bin/figma-bridge-mcp"
     }
   }
 }
@@ -201,7 +198,7 @@ Contoh skrip automasi batch tingkat lanjut untuk pembuatan poster, infografis A3
 
 ### 1. `WebSocket connection to ws://127.0.0.1:4395 failed`
 - **Penyebab:** Relay daemon belum berjalan.
-- **Solusi:** Jalankan `./setup.sh` atau eksekusi `bun server/relay.ts` di terminal. Pastikan tidak ada firewall yang memblokir port `4395`.
+- **Solusi:** Jalankan `./setup.sh` atau eksekusi `~/.local/bin/figma-bridge-mcp --relay` di terminal. Pastikan tidak ada firewall yang memblokir port `4395`.
 
 ### 2. `Cannot call with documentAccess: dynamic-page`
 - **Penyebab:** File Figma sangat besar dan node berada di luar page aktif.
