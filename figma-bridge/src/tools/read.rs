@@ -316,6 +316,20 @@ async fn find_nodes(args: &Value, relay: &RelayClient, compact: bool) -> Result<
                 .ok_or_else(|| "filter requires style_name".to_string())?;
             let sval = require_str(f, "style_value")?;
             if sval == "*" {
+                let expr = match sname {
+                    "background-color" => "\"fills\" in n && Array.isArray(n.fills) && n.fills.some(f => f.visible !== false)",
+                    "font-size" => "n.type === \"TEXT\" && typeof n.fontSize === \"number\"",
+                    "font-family" => "n.type === \"TEXT\" && n.fontName && typeof n.fontName === \"object\"",
+                    "opacity" => "\"opacity\" in n && typeof n.opacity === \"number\"",
+                    "width" => "\"width\" in n && typeof n.width === \"number\"",
+                    "height" => "\"height\" in n && typeof n.height === \"number\"",
+                    _ => "\"cornerRadius\" in n && typeof n.cornerRadius === \"number\"",
+                };
+                checks.push(expr.to_string());
+                matched.push(format!(
+                    "{{ styleName: {}, styleValue: \"*\" }}",
+                    esc(sname)
+                ));
                 continue;
             }
             match sname {

@@ -42,10 +42,20 @@ function summarize(node: BaseNode, depth: number, maxDepth: number, filter: RegE
   if ("visible" in node && !node.visible) out.visible = false;
   if ("children" in node) {
     if (depth < maxDepth) {
-      const kids = filter
-        ? node.children.filter((c) => c.type === "PAGE" || filter.test(c.type))
-        : node.children;
-      out.children = kids.map((c) => summarize(c, depth + 1, maxDepth, filter));
+      if (filter) {
+        const kids: unknown[] = [];
+        for (const c of node.children) {
+          if (c.type === "PAGE" || filter.test(c.type)) {
+            kids.push(summarize(c, depth + 1, maxDepth, filter));
+          } else if ("children" in c) {
+            const sub = summarize(c, depth + 1, maxDepth, filter) as { children?: unknown[] };
+            if (sub.children && sub.children.length > 0) kids.push(sub);
+          }
+        }
+        out.children = kids;
+      } else {
+        out.children = node.children.map((c) => summarize(c, depth + 1, maxDepth, null));
+      }
     } else {
       out.truncated = true;
       out.childCount = node.children.length;

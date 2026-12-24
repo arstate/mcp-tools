@@ -106,6 +106,9 @@ export const setProperties = method(
     const node = await requireNode(nodeId);
     const applied = Object.keys(properties);
     for (const [key, value] of Object.entries(properties)) {
+      if (!(key in node)) {
+        throw new Error(`unknown or unsupported property "${key}" on ${node.type} (${node.id})`);
+      }
       (node as unknown as Record<string, unknown>)[key] = value;
     }
     return { id: node.id, applied };
@@ -166,12 +169,19 @@ export const setFills = method(
 );
 
 export const setStrokes = method(
-  z.object({ nodeId: z.string(), strokes: z.array(z.any()) }),
-  async ({ nodeId, strokes }) => {
+  z.object({ nodeId: z.string(), strokes: z.array(z.any()), strokeWeight: z.number().nonnegative().optional() }),
+  async ({ nodeId, strokes, strokeWeight }) => {
     const node = await requireNode(nodeId);
     if (!("strokes" in node)) throw new Error(`node ${nodeId} (${node.type}) has no strokes`);
     (node as unknown as { strokes: Paint[] }).strokes = strokes;
-    return { id: node.id, strokes: serialize((node as unknown as { strokes: Paint[] }).strokes) };
+    if (strokeWeight !== undefined && "strokeWeight" in node) {
+      (node as unknown as { strokeWeight: number }).strokeWeight = strokeWeight;
+    }
+    return {
+      id: node.id,
+      strokes: serialize((node as unknown as { strokes: Paint[] }).strokes),
+      strokeWeight: "strokeWeight" in node ? (node as unknown as { strokeWeight: number | symbol }).strokeWeight === figma.mixed ? "mixed" : (node as unknown as { strokeWeight: number }).strokeWeight : undefined,
+    };
   },
 );
 

@@ -89,7 +89,7 @@ pub fn specs() -> Vec<Value> {
         ),
         tool_spec(
             "create_frame",
-            "Create a frame. Parent defaults to the current page. Pass layoutMode (HORIZONTAL/VERTICAL/NONE) plus itemSpacing and padding for auto-layout.",
+            "Create a frame. Parent defaults to the current page. Pass layout_mode (HORIZONTAL/VERTICAL/NONE) plus item_spacing and padding_* for auto-layout.",
             json!({
                 "type": "object",
                 "properties": {
@@ -115,7 +115,7 @@ pub fn specs() -> Vec<Value> {
         ),
         tool_spec(
             "create_text",
-            "Create a text node. fontName is {family, style}; load the font first via execute if it is not Inter Regular.",
+            "Create a text node. font_name is {family, style} (default Inter Regular; auto-loaded by plugin).",
             json!({
                 "type": "object",
                 "properties": {
@@ -261,12 +261,13 @@ pub fn specs() -> Vec<Value> {
         ),
         tool_spec(
             "set_strokes",
-            "Replace a node's strokes with Figma Paint objects.",
+            "Replace a node's strokes with Figma Paint objects, optionally setting stroke_weight.",
             json!({
                 "type": "object",
                 "properties": {
                     "node_id": { "type": "string" },
-                    "strokes": { "type": "array", "items": { "description": "Figma Paint object" } }
+                    "strokes": { "type": "array", "items": { "description": "Figma Paint object" } },
+                    "stroke_weight": { "type": "number", "minimum": 0 }
                 },
                 "required": ["node_id", "strokes"]
             }),
@@ -476,9 +477,15 @@ async fn set_fills(args: &Value, relay: &RelayClient, compact: bool) -> Result<V
 async fn set_strokes(args: &Value, relay: &RelayClient, compact: bool) -> Result<Value, String> {
     let node_id = require_str(args, "node_id")?;
     let strokes = require_array(args, "strokes")?;
-    let val = relay
-        .call_plugin("set_strokes", json!({ "nodeId": node_id, "strokes": strokes }))
-        .await?;
+    let mut p = Map::new();
+    p.insert("nodeId".to_string(), json!(node_id));
+    p.insert("strokes".to_string(), Value::Array(strokes.clone()));
+    insert_opt(
+        &mut p,
+        "strokeWeight",
+        opt_min_f64(args, "stroke_weight", 0.0)?.map(|v| json!(v)),
+    );
+    let val = relay.call_plugin("set_strokes", Value::Object(p)).await?;
     Ok(json_content(&val, compact))
 }
 

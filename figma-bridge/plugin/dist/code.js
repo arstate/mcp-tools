@@ -389,8 +389,21 @@
       out.visible = false;
     if ("children" in node) {
       if (depth < maxDepth) {
-        const kids = filter ? node.children.filter((c) => c.type === "PAGE" || filter.test(c.type)) : node.children;
-        out.children = kids.map((c) => summarize(c, depth + 1, maxDepth, filter));
+        if (filter) {
+          const kids = [];
+          for (const c of node.children) {
+            if (c.type === "PAGE" || filter.test(c.type)) {
+              kids.push(summarize(c, depth + 1, maxDepth, filter));
+            } else if ("children" in c) {
+              const sub = summarize(c, depth + 1, maxDepth, filter);
+              if (sub.children && sub.children.length > 0)
+                kids.push(sub);
+            }
+          }
+          out.children = kids;
+        } else {
+          out.children = node.children.map((c) => summarize(c, depth + 1, maxDepth, null));
+        }
       } else {
         out.truncated = true;
         out.childCount = node.children.length;
@@ -821,6 +834,9 @@
     const node = await requireNode(nodeId);
     const applied = Object.keys(properties);
     for (const [key, value] of Object.entries(properties)) {
+      if (!(key in node)) {
+        throw new Error(`unknown or unsupported property "${key}" on ${node.type} (${node.id})`);
+      }
       node[key] = value;
     }
     return { id: node.id, applied };
@@ -865,12 +881,19 @@
     node.fills = fills;
     return { id: node.id, fills: serialize(node.fills) };
   });
-  var setStrokes = method(z.object({ nodeId: z.string(), strokes: z.array(z.any()) }), async ({ nodeId, strokes }) => {
+  var setStrokes = method(z.object({ nodeId: z.string(), strokes: z.array(z.any()), strokeWeight: z.number().nonnegative().optional() }), async ({ nodeId, strokes, strokeWeight }) => {
     const node = await requireNode(nodeId);
     if (!("strokes" in node))
       throw new Error(`node ${nodeId} (${node.type}) has no strokes`);
     node.strokes = strokes;
-    return { id: node.id, strokes: serialize(node.strokes) };
+    if (strokeWeight !== undefined && "strokeWeight" in node) {
+      node.strokeWeight = strokeWeight;
+    }
+    return {
+      id: node.id,
+      strokes: serialize(node.strokes),
+      strokeWeight: "strokeWeight" in node ? node.strokeWeight === figma.mixed ? "mixed" : node.strokeWeight : undefined
+    };
   });
   var importComponent = method(z.object({ componentKey: z.string(), parentId: z.string().optional(), x: z.number().optional(), y: z.number().optional() }), async ({ componentKey, parentId, ...pos }) => {
     const component = await figma.importComponentByKeyAsync(componentKey);
