@@ -1,0 +1,16 @@
+{
+  "name": "figma-bridge-plugin",
+  "private": true,
+  "scripts": {
+    "build": "bun build.ts",
+    "typecheck": "tsc -p tsconfig.code.json && tsc -p tsconfig.ui.json"
+  },
+  "devDependencies": {
+    "@figma/plugin-typings": "latest",
+    "typescript": "^7.0.2"
+  },
+  "dependencies": {
+    "remeda": "^2.50.0",
+    "zod": "^4.6.5"
+  }
+}

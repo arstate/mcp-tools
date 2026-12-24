@@ -1,0 +1,207 @@
+<html>
+<head>
+<style>
+  body { margin: 0; font: 11px/1 Inter, system-ui, sans-serif; color: var(--figma-color-text, #333); background: var(--figma-color-bg, #fff); overflow: hidden; }
+  #bar { display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 12px; white-space: nowrap; }
+  #dot { width: 8px; height: 8px; border-radius: 50%; background: #999; flex: none; }
+  #dot.ok { background: #1bc47d; }
+  #dot.err { background: #f24822; }
+  #text { overflow: hidden; text-overflow: ellipsis; }
+  #last { color: var(--figma-color-text-secondary, #888); overflow: hidden; text-overflow: ellipsis; }
+</style>
+</head>
+<body>
+<div id="bar"><span id="dot"></span><span id="text">figma-bridge</span><span id="last"></span></div>
+<script>
+(() => {
+  // src/ui.ts
+  var RELAY_URL = "ws://127.0.0.1:4395/plugin";
+  var MAX_BACKOFF_MS = 1e4;
+  var REPLACED_CODE = 4001;
+  var HEARTBEAT_MS = 20000;
+  var PONG_TIMEOUT_MS = 1e4;
+  var ws = null;
+  var backoff = 500;
+  var heartbeatTimer = null;
+  var pongTimer = null;
+  var reconnectTimer = null;
+  function clearReconnect() {
+    if (reconnectTimer) {
+      clearTimeout(reconnectTimer);
+      reconnectTimer = null;
+    }
+  }
+  function stopHeartbeat() {
+    if (heartbeatTimer) {
+      clearInterval(heartbeatTimer);
+      heartbeatTimer = null;
+    }
+    if (pongTimer) {
+      clearTimeout(pongTimer);
+      pongTimer = null;
+    }
+  }
+  function startHeartbeat() {
+    stopHeartbeat();
+    heartbeatTimer = setInterval(() => {
+      if (!ws || ws.readyState !== WebSocket.OPEN)
+        return;
+      try {
+        ws.send(JSON.stringify({ type: "ping" }));
+        if (pongTimer)
+          clearTimeout(pongTimer);
+        pongTimer = setTimeout(() => {
+          console.log("[figma-bridge] relay pong timeout, reconnecting");
+          try {
+            ws?.close();
+          } catch {}
+        }, PONG_TIMEOUT_MS);
+      } catch {
+        try {
+          ws?.close();
+        } catch {}
+      }
+    }, HEARTBEAT_MS);
+  }
+  var lastStatus = "";
+  function setStatus(text, error = false) {
+    const dot = document.getElementById("dot");
+    const label = document.getElementById("text");
+    if (dot)
+      dot.className = error ? "err" : ws && ws.readyState === WebSocket.OPEN ? "ok" : "";
+    if (label)
+      label.textContent = text.replace(/^figma-bridge /, "");
+    if (text === lastStatus)
+      return;
+    lastStatus = text;
+    if (error)
+      parent.postMessage({ pluginMessage: { source: "figma-bridge", type: "status", text, error } }, "*");
+  }
+  function setLast(method) {
+    const el = document.getElementById("last");
+    if (!el)
+      return;
+    const t = new Date;
+    const hh = String(t.getHours()).padStart(2, "0");
+    const mm = String(t.getMinutes()).padStart(2, "0");
+    const ss = String(t.getSeconds()).padStart(2, "0");
+    el.textContent = `· ${method} ${hh}:${mm}:${ss}`;
+  }
+  function sendSafe(payload) {
+    if (!ws || ws.readyState !== WebSocket.OPEN)
+      return false;
+    try {
+      ws.send(JSON.stringify(payload));
+      return true;
+    } catch (err) {
+      console.log(`[figma-bridge] ws.send failed: ${err}`);
+      return false;
+    }
+  }
+  function connect() {
+    clearReconnect();
+    if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING))
+      return;
+    console.log(`[figma-bridge] dialing ${RELAY_URL}`);
+    let sock;
+    try {
+      sock = new WebSocket(RELAY_URL);
+    } catch (err) {
+      console.log(`[figma-bridge] dial failed: ${err}`);
+      setStatus("figma-bridge blocked: " + (err instanceof Error ? err.message : String(err)), true);
+      scheduleReconnect();
+      return;
+    }
+    ws = sock;
+    sock.onopen = () => {
+      if (ws !== sock)
+        return;
+      backoff = 500;
+      console.log("[figma-bridge] relay connected");
+      setStatus("figma-bridge connected");
+      const dot = document.getElementById("dot");
+      if (dot)
+        dot.className = "ok";
+      startHeartbeat();
+    };
+    sock.onmessage = (event) => {
+      if (ws !== sock)
+        return;
+      let msg;
+      try {
+        msg = JSON.parse(event.data);
+      } catch {
+        return;
+      }
+      if (!msg || typeof msg !== "object")
+        return;
+      if (msg.type === "pong") {
+        if (pongTimer) {
+          clearTimeout(pongTimer);
+          pongTimer = null;
+        }
+        return;
+      }
+      if (typeof msg.id !== "number" || typeof msg.method !== "string")
+        return;
+      setLast(msg.method);
+      parent.postMessage({
+        pluginMessage: {
+          source: "figma-bridge",
+          type: "request",
+          id: msg.id,
+          method: msg.method,
+          params: msg.params ?? {}
+        }
+      }, "*");
+    };
+    sock.onclose = (event) => {
+      if (ws !== sock)
+        return;
+      stopHeartbeat();
+      ws = null;
+      if (event.code === REPLACED_CODE) {
+        clearReconnect();
+        setStatus("figma-bridge moved to another Figma window");
+        return;
+      }
+      console.log(`[figma-bridge] relay closed (${event.code}), retrying`);
+      setStatus("figma-bridge relay unreachable, retrying…", true);
+      scheduleReconnect();
+    };
+    sock.onerror = () => {
+      if (ws !== sock)
+        return;
+      try {
+        sock.close();
+      } catch {}
+    };
+  }
+  function scheduleReconnect() {
+    clearReconnect();
+    const wait = backoff;
+    backoff = Math.min(backoff * 2, MAX_BACKOFF_MS);
+    reconnectTimer = setTimeout(() => {
+      reconnectTimer = null;
+      connect();
+    }, wait);
+  }
+  window.onmessage = (event) => {
+    if (event.source !== window.parent)
+      return;
+    const d = event.data && event.data.pluginMessage;
+    if (!d || d.source !== "figma-bridge")
+      return;
+    if (d.type === "response") {
+      if (!sendSafe({ id: d.id, ok: d.ok, result: d.result, error: d.error })) {
+        setStatus("figma-bridge send failed, retrying…", true);
+      }
+    } else if (d.type === "event") {
+      sendSafe({ type: "event", name: d.name, count: d.count, nodes: d.nodes });
+    }
+  };
+  connect();
+})();
+</script>
+</body>
+</html>

@@ -39,6 +39,6 @@ Skill untuk mengendalikan **WordCraft**, **GridCraft**, **DeckCraft**, dan **Pdf
 
 ## 4. Instalasi di Device Baru
 
-Jalankan script di repo `/mnt/HDD-2/BACKUP LINUX/FILE DATA/SOFTWARE LINUX/artcraft-office-mcp`:
+Jalankan script di monorepo `/mnt/HDD-2/BACKUP LINUX/FILE DATA/SOFTWARE LINUX/mcp tools/office-mcp`:
 - Linux / macOS: `bash scripts/setup.sh`
 - Windows: `powershell -ExecutionPolicy Bypass -File scripts/setup.ps1`
