@@ -180,7 +180,6 @@ function scheduleReconnect() {
 }
 
 window.onmessage = (event) => {
-  if (event.source !== window.parent) return;
   const d = event.data && event.data.pluginMessage;
   if (!d || d.source !== "figma-bridge") return;
   if (d.type === "response") {
